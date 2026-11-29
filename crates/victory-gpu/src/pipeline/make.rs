@@ -508,7 +508,7 @@ fn wait_budget() -> Duration {
         let millis = std::env::var("VICTORY_PIPELINE_WAIT_MS")
             .ok()
             .and_then(|value| value.trim().parse::<u64>().ok())
-            .unwrap_or(500);
+            .unwrap_or(8);
         tracing::info!(millis, "host pipeline wait budget per frame");
         Duration::from_millis(millis)
     })
@@ -748,7 +748,7 @@ fn compute_spent(frame: u64, took: Duration) {
 
 fn compute_waits() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_COMPUTE_WAIT").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_COMPUTE_WAIT").is_some_and(|v| v != "0"))
 }
 
 /// Makes `p` on this thread if it is not made yet (waiting for a worker
@@ -938,10 +938,9 @@ fn held_limit() -> Option<Duration> {
     static LIMIT: OnceLock<Option<Duration>> = OnceLock::new();
     *LIMIT.get_or_init(|| {
         let millis = std::env::var("VICTORY_HELD_FRAME_MS")
-            .ok()?
-            .trim()
-            .parse::<u64>()
-            .ok()?;
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(33);
         tracing::info!(millis, "pipeline waits stop once a frame is held this long");
         (millis > 0).then(|| Duration::from_millis(millis))
     })
@@ -1398,7 +1397,7 @@ impl Queue {
 /// stayed black. Off by default.
 fn compute_first() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_COMPUTE_FIRST").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_COMPUTE_FIRST").is_none_or(|v| v == "1"))
 }
 
 /// `VICTORY_COMPUTE_AHEAD=N`: [`compute_first`] takes compute ahead of the
@@ -1408,7 +1407,7 @@ fn compute_first() -> bool {
 /// 600 to 770 graphics requests waited. Unset: no limit.
 fn compute_ahead_places() -> Option<usize> {
     static N: OnceLock<Option<usize>> = OnceLock::new();
-    *N.get_or_init(|| std::env::var("VICTORY_COMPUTE_AHEAD").ok().and_then(|v| v.trim().parse().ok()).filter(|&n| n > 0))
+    *N.get_or_init(|| std::env::var("VICTORY_COMPUTE_AHEAD").ok().and_then(|v| v.trim().parse().ok()).filter(|&n| n > 0).or(Some(16)))
 }
 
 /// For [`compute_first`]: the requested compute pipeline `ms` says is made
@@ -1426,7 +1425,7 @@ fn compute_ahead(list: &mut VecDeque<Arc<Pending>>, ms: impl Fn(&str) -> u64) ->
 /// order asked, as before.
 fn now_first() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_NOW_FIRST").is_some_and(|v| v == "1"))
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PIPELINE_NOW_FIRST").is_none_or(|v| v == "1"))
 }
 
 fn newest(list: &mut VecDeque<Arc<Pending>>) -> Option<Arc<Pending>> {

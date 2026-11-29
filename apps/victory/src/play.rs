@@ -195,7 +195,7 @@ pub(crate) struct Play {
     /// this program, else in the current folder.
     exe: Option<PathBuf>,
     /// The Series S profile (1280x720 inside: faster, softer).
-    #[arg(long)]
+    #[arg(long, default_value_t = true)]
     series_s: bool,
     /// 1440: output and scene 2560x1440; 1080to1440: scene 1920x1080
     /// upscaled by the title; 4k: the stock 3840x2160 output.
@@ -203,7 +203,7 @@ pub(crate) struct Play {
     res: String,
     /// DLSS in place of the title's upscaling (needs NVIDIA's files); dlaa is
     /// quality on Series S, whose game stops at DLAA's scene size.
-    #[arg(long, default_value = "quality", value_parser = DLSS_MODES)]
+    #[arg(long, default_value = "ultraperformance", value_parser = DLSS_MODES)]
     dlss: String,
     /// DLSS frame generation on from the start: frames shown for each one
     /// rendered, 2 to 6. Without it, it is off (see `--framegen-ready`).
@@ -1338,13 +1338,11 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
 /// while it read its memory back from disk. Other programs are paged out
 /// instead. Too large a number for the PC, and Windows refuses it (logged).
 fn keep_ram() {
-    let Some(gb) = std::env::var("VICTORY_KEEP_RAM_GB")
+    let gb = std::env::var("VICTORY_KEEP_RAM_GB")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|gb| *gb > 0)
-    else {
-        return;
-    };
+        .unwrap_or(10);
     unsafe extern "system" {
         fn GetCurrentProcess() -> isize;
         fn SetProcessWorkingSetSizeEx(process: isize, min: usize, max: usize, flags: u32) -> i32;

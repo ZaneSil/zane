@@ -2143,7 +2143,7 @@ fn first_upload_allowance_mb() -> u64 {
         std::env::var("VICTORY_TEXTURE_FIRST_UPLOAD_MB")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(128)
+            .unwrap_or(384)
             .clamp(0, 512)
     })
 }
@@ -2373,7 +2373,7 @@ pub(crate) fn targets_room_kept(memory: Option<[u64; 4]>) -> u64 {
             .map(|mb| mb.min(8192) << 20)
     });
     let most = requested.unwrap_or_else(|| match memory {
-        Some([budget, ..]) if budget <= (8u64 << 30) => 2560 << 20,
+        Some([budget, ..]) if budget <= (8u64 << 30) => 1024 << 20,
         _ => 3072 << 20,
     });
     static SETTLE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -2531,7 +2531,7 @@ pub(crate) fn room_percent() -> u64 {
         std::env::var("VICTORY_TEXTURE_ROOM_PERCENT")
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(90, |percent| percent.clamp(50, 97))
+            .map_or(94, |percent| percent.clamp(50, 97))
     })
 }
 
