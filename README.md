@@ -13,20 +13,29 @@ Tudo abaixo já vem ligado por padrão no `zane.exe` — não precisa de flags:
 - **`VICTORY_GPU_DETILE=1`** — detiling de texturas na GPU: elimina o aliasing de formato
   (texturas embaralhadas) e alivia a CPU.
 - **`VICTORY_TEXTURE_NO_WAIT=0`** + `PRELUDE_UPLOADS=1` — texturas completas, menos flicker.
-- **`VICTORY_KEEP_RAM_GB=10`** — mantém a memória do jogo na RAM (anti-paging).
-- **VRAM:** reserva de render-targets em placas de 8 GB reduzida (2,5 GB → 1 GB);
-  `TEXTURE_ROOM_PERCENT` 90 → 94; `TEXTURE_FIRST_UPLOAD_MB` 128 → 384 (preenche a
-  "vegetação branca" mais rápido).
-- **Budgets de espera:** `HELD_FRAME_MS=33`, `PIPELINE_WAIT_MS=8`, `COMPUTE_FIRST=1`,
-  `COMPUTE_AHEAD=16`, `PIPELINE_NOW_FIRST=1`.
-- **Perfil padrão:** Series S (720p) + DLSS ultraperformance (cena 640×360).
+- **`VICTORY_KEEP_RAM_GB=0`** — sem mínimo de working set. O valor antigo (10 GB) deixava
+  só 16 MB de RAM livre e o compilador da NVIDIA devolvia `0x8007000E`: tela preta, 0 draws.
+- **VRAM:** `CARD_BUFFERS_MB=512`, `FACE_HEADROOM_MB=384`, `COMMIT_FLOOR_MB=1024`,
+  `TEXTURE_ROOM_PERCENT=94`, `TEXTURE_FIRST_UPLOAD_MB=512` — pico estável em 8 GB.
+- **Budgets de espera:** `HELD_FRAME_MS=0`, `PIPELINE_WAIT_MS=500`, `PIPELINE_COMPUTE_WAIT=0`,
+  `COMPUTE_FIRST=1`, `COMPUTE_AHEAD=16`, `PIPELINE_NOW_FIRST=1`.
+- **Perfil padrão:** `medium` → Series S (cena 1280×720) + DLSS Quality → 1920×1080,
+  30 FPS, RT e frame generation desligados.
+- **Upstream `v2026.11.29.05`:** preload curto aquece todos os pipelines, clamp de monitor
+  ímpar para 2560×1440, e os ganhos de CPU em cópia, sombras, descritores e write-watching.
 
 ## Como usar
 
 📖 **Passo a passo completo (com a build já baixada): [GUIA-DE-USO.md](GUIA-DE-USO.md)**
 
 ```
-zane.exe play game_scarlett_master.exe
+.\Run-Zane.ps1
+```
+
+Ou, direto:
+
+```
+zane.exe play game_scarlett_master.exe --quality medium --series-s --res 1440 --dlss quality --fg-type dlss --fps 30 --preload
 ```
 
 Os arquivos NVIDIA Streamline/DLSS devem estar em `%LOCALAPPDATA%\VIctory\nvidia-sdk\Streamline\bin\x64`

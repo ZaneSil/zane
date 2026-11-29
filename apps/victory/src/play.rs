@@ -119,8 +119,26 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_GPU_DETILE", "1"),
     ("VICTORY_TEXTURE_CATCHUP", "1"),
     ("VICTORY_TEXTURE_STAGE_MS", "24"),
-    ("VICTORY_KEEP_RAM_GB", "10"),
-    ("VICTORY_CARD_ROOM_FOR_TARGETS_MB", "768"),
+    // Extra headroom inside the same texture line goes to slots that draw
+    // black until their first host upload; it spends no extra card memory.
+    ("VICTORY_FACE_HEADROOM_MB", "384"),
+    // No hard working-set minimum. Forcing 10 GiB resident starved the NVIDIA
+    // driver compiler inside this process (free physical fell to 16 MB and
+    // Create*PipelineState returned 0x8007000E; drops stayed at 0 and the
+    // screen stayed black). An explicit VICTORY_KEEP_RAM_GB is still capped
+    // below by a quarter of the physical memory free when the process starts.
+    ("VICTORY_KEEP_RAM_GB", "0"),
+    // The in-process NVIDIA compiler was also put off when commit fell under
+    // the old 4 GiB floor. 1 GiB is still a real floor; 3.6 GiB free is not a
+    // reason to refuse a pipeline and leave the frame with zero draws.
+    ("VICTORY_COMMIT_FLOOR_MB", "1024"),
+    // Eight-giB cards had a 1,207 MiB ceiling for copies of title buffers.
+    // Half that keeps the copies that matter without crowding textures and
+    // render targets when WDDM cuts the card's reported budget.
+    ("VICTORY_CARD_BUFFERS_MB", "512"),
+    // No flat render-target reserve: the peak-based default gives the bytes
+    // back once a scene's targets settle, and keeps 256 MiB during a burst
+    // instead of holding 768 MiB flat.
     ("VICTORY_TEXTURE_FIRST_UPLOAD_MB", "512"),
     ("VICTORY_TEXTURE_ROOM_PERCENT", "94"),
     // Light without the title's ray tracing; no frame-generation artefacts.
@@ -191,6 +209,27 @@ const KEPT: &[&str] = &[
 /// A `VICTORY_...` variable (in any case, as Windows reads the names) that is not a kept path.
 fn stale_switch(name: &str) -> bool {
     name.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("VICTORY_")) && !KEPT.iter().any(|kept| name.eq_ignore_ascii_case(kept))
+}
+
+/// Saved F1 values must not bring back the settings that made the frame black
+/// (a 10 GiB working-set floor, a 4 GiB commit floor, partial texture reads,
+/// or a flat render-target reserve). An explicit `--set` still wins below.
+const MENU_LOCKED: &[&str] = &[
+    "VICTORY_KEEP_RAM_GB",
+    "VICTORY_COMMIT_FLOOR_MB",
+    "VICTORY_CARD_BUFFERS_MB",
+    "VICTORY_CARD_ROOM_FOR_TARGETS_MB",
+    "VICTORY_TEXTURE_NO_WAIT",
+    "VICTORY_EXACT_NO_WAIT",
+    "VICTORY_GPU_DETILE",
+    "VICTORY_PRELUDE_UPLOADS",
+    "VICTORY_SHOW_AFTER",
+    "VICTORY_TEXTURE_FIRST_UPLOAD_MB",
+    "VICTORY_FACE_HEADROOM_MB",
+];
+
+fn menu_locked(name: &str) -> bool {
+    MENU_LOCKED.contains(&name)
 }
 
 const FG_TYPES: [&str; 4] = ["auto", "dlss", "fsr", "fsr4"];
@@ -591,8 +630,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
             s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
             s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
-            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "10".to_owned());
-            s.insert("VICTORY_CARD_ROOM_FOR_TARGETS_MB".to_owned(), "768".to_owned());
+            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "0".to_owned());
             s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "256".to_owned());
             s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), "90".to_owned());
             s.insert("VICTORY_POOL_SMALL".to_owned(), "0".to_owned());
@@ -608,8 +646,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
             s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
             s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
-            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "10".to_owned());
-            s.insert("VICTORY_CARD_ROOM_FOR_TARGETS_MB".to_owned(), "768".to_owned());
+            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "0".to_owned());
             s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "512".to_owned());
             s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), "97".to_owned());
             s.insert("VICTORY_POOL_SMALL".to_owned(), "0".to_owned());
@@ -626,8 +663,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
             s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
             s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
             s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
-            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "10".to_owned());
-            s.insert("VICTORY_CARD_ROOM_FOR_TARGETS_MB".to_owned(), "768".to_owned());
+            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "0".to_owned());
             s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "512".to_owned());
             s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), "97".to_owned());
             s.insert("VICTORY_POOL_SMALL".to_owned(), "0".to_owned());
@@ -637,7 +673,7 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
         }
     }
 
-    for (k, v) in menu.iter().filter(|(k, _)| !k.starts_with("VICTORY_MENU_")) {
+    for (k, v) in menu.iter().filter(|(k, _)| !k.starts_with("VICTORY_MENU_") && !menu_locked(k)) {
         if k == "VICTORY_TEXTURE_ROOM_PERCENT" {
             s.remove("VICTORY_FRAMEGEN_ROOM_RESERVE");
         }
@@ -1466,38 +1502,72 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     Ok(Ready { exe, series_s, preload })
 }
 
-/// `VICTORY_KEEP_RAM_GB=<n>` (unset: nothing): a hard minimum of `n` GB for
-/// this process's working set, so that Windows does not trim the game's
-/// memory out to the page file under pressure. On a 32 GB PC the game
-/// commits about 28 GB; when the PC ran low, Windows cut its working set
-/// from 15 GB to 2 GB at once and the game ran at half speed for minutes
-/// while it read its memory back from disk. Other programs are paged out
-/// instead. Too large a number for the PC, and Windows refuses it (logged).
+/// `VICTORY_KEEP_RAM_GB=<n>` (default `0`: off): a hard minimum of `n` GB for
+/// this process's working set. On a 32 GB PC the game can commit about 28 GB;
+/// when the PC ran low, Windows cut its working set from 15 GB to 2 GB at once
+/// and the game ran at half speed for minutes while it read its memory back
+/// from disk. A minimum that big is not free: it starves the driver's shader
+/// compiler in this same process. In the 2026-11-29 test a hard 10 GiB minimum
+/// left 16 MB of physical memory free, `Create*PipelineState` failed with
+/// `0x8007000E`, every frame had 0 draws, and the picture stayed black.
+/// An explicit value is therefore capped at a quarter of the physical memory
+/// free at start, and below 1 GiB it is ignored.
 fn keep_ram() {
-    let gb = std::env::var("VICTORY_KEEP_RAM_GB")
+    let Some(gb) = std::env::var("VICTORY_KEEP_RAM_GB")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .filter(|gb| *gb > 0)
-        .unwrap_or(10);
+    else {
+        return;
+    };
+    #[repr(C)]
+    #[derive(Default)]
+    struct Status {
+        length: u32,
+        load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page: u64,
+        avail_page: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended: u64,
+    }
     unsafe extern "system" {
         fn GetCurrentProcess() -> isize;
+        fn GlobalMemoryStatusEx(status: *mut Status) -> i32;
         fn SetProcessWorkingSetSizeEx(process: isize, min: usize, max: usize, flags: u32) -> i32;
         fn GetLastError() -> u32;
     }
+    let mut status = Status { length: std::mem::size_of::<Status>() as u32, ..Default::default() };
+    // SAFETY: a correctly sized out structure.
+    let available = (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status.avail_phys);
+    let Some(min) = working_set_min(gb, available.unwrap_or(0)) else {
+        println!("Memory: VICTORY_KEEP_RAM_GB={gb} is off or too large for the memory free at start; running without a hard minimum.");
+        return;
+    };
     // QUOTA_LIMITS_HARDWS_MIN_ENABLE: the minimum is kept even under
     // pressure; QUOTA_LIMITS_HARDWS_MAX_DISABLE: the maximum is only a hint.
     const FLAGS: u32 = 0x1 | 0x8;
-    let min = gb << 30;
     // SAFETY: our own process's pseudo handle and plain sizes.
     let (ok, error) = unsafe {
         let ok = SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, min.saturating_mul(2), FLAGS) != 0;
         (ok, if ok { 0 } else { GetLastError() })
     };
     if ok {
-        println!("Memory: at least {gb} GB of the game's memory is kept in RAM (VICTORY_KEEP_RAM_GB).");
+        println!("Memory: at least {} GiB of the game's memory is kept in RAM (VICTORY_KEEP_RAM_GB={gb}, capped at a quarter of the free physical memory).", min >> 30);
     } else {
-        println!("Memory: Windows refused to keep {gb} GB in RAM (error {error}); running without it.");
+        println!("Memory: Windows refused to keep {} GiB in RAM (error {error}); running without a hard minimum.", min >> 30);
     }
+}
+
+/// The bytes of a hard working-set minimum requested as `gb`, capped at a
+/// quarter of `available`. `None`: no minimum, either off or too small a cap.
+fn working_set_min(gb: usize, available: u64) -> Option<usize> {
+    let requested = gb.checked_shl(30)?;
+    let quarter = usize::try_from(available / 4).unwrap_or(usize::MAX);
+    let min = requested.min(quarter);
+    (min >= 1 << 30).then_some(min)
 }
 
 /// A PowerShell word holding `text` as it is.
@@ -1909,6 +1979,66 @@ VICTORY_MENU_S_RES=360
         assert_eq!((get("VICTORY_DLSS"), get("VICTORY_FRAMEGEN")), (None, None));
         assert_eq!(get("VICTORY_FRAME_INTERVAL_US"), Some("33333"));
         assert_eq!((get("VICTORY_AMBIENT"), get("VICTORY_NEW")), (Some("0"), Some("2")));
+    }
+
+    #[test]
+    fn memory_and_texture_profile_keeps_the_frame_alive() {
+        let (s, _) = settings(&options(), &[], None);
+        let get = |k: &str| s.get(k).map(String::as_str);
+        assert_eq!(get("VICTORY_KEEP_RAM_GB"), Some("0"));
+        assert_eq!(get("VICTORY_COMMIT_FLOOR_MB"), Some("1024"));
+        assert_eq!(get("VICTORY_CARD_BUFFERS_MB"), Some("512"));
+        assert!(!s.contains_key("VICTORY_CARD_ROOM_FOR_TARGETS_MB"));
+        assert_eq!(get("VICTORY_TEXTURE_FIRST_UPLOAD_MB"), Some("512"));
+        assert_eq!(get("VICTORY_FACE_HEADROOM_MB"), Some("384"));
+        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("94"));
+        for (k, v) in [
+            ("VICTORY_TEXTURE_NO_WAIT", "0"),
+            ("VICTORY_EXACT_NO_WAIT", "0"),
+            ("VICTORY_GPU_DETILE", "1"),
+            ("VICTORY_PRELUDE_UPLOADS", "1"),
+            ("VICTORY_SHOW_AFTER", "1"),
+        ] {
+            assert_eq!(get(k), Some(v), "{k}");
+        }
+    }
+
+    #[test]
+    fn every_quality_profile_leaves_ram_alone() {
+        for quality in [Quality::Low, Quality::Medium, Quality::High, Quality::Ultra] {
+            let mut o = options();
+            o.quality = quality;
+            let (s, _) = settings(&o, &[], None);
+            assert_eq!(s.get("VICTORY_KEEP_RAM_GB").map(String::as_str), Some("0"), "{quality:?}");
+            assert!(!s.contains_key("VICTORY_CARD_ROOM_FOR_TARGETS_MB"), "{quality:?}");
+        }
+    }
+
+    #[test]
+    fn saved_menu_cannot_reintroduce_the_black_screen_switches() {
+        let menu = parse_menu(
+            "VICTORY_KEEP_RAM_GB=10\r\nVICTORY_COMMIT_FLOOR_MB=4096\r\n\
+             VICTORY_CARD_BUFFERS_MB=2048\r\nVICTORY_CARD_ROOM_FOR_TARGETS_MB=768\r\n\
+             VICTORY_TEXTURE_NO_WAIT=1\r\nVICTORY_EXACT_NO_WAIT=1\r\nVICTORY_GPU_DETILE=0\r\n\
+             VICTORY_PRELUDE_UPLOADS=0\r\nVICTORY_SHOW_AFTER=0\r\nVICTORY_FACE_HEADROOM_MB=0\r\n",
+        );
+        let (s, _) = settings(&options(), &menu, None);
+        let get = |k: &str| s.get(k).map(String::as_str);
+        assert_eq!(get("VICTORY_KEEP_RAM_GB"), Some("0"));
+        assert_eq!(get("VICTORY_COMMIT_FLOOR_MB"), Some("1024"));
+        assert_eq!(get("VICTORY_CARD_BUFFERS_MB"), Some("512"));
+        assert!(!s.contains_key("VICTORY_CARD_ROOM_FOR_TARGETS_MB"));
+        assert_eq!(get("VICTORY_TEXTURE_NO_WAIT"), Some("0"));
+        assert_eq!(get("VICTORY_EXACT_NO_WAIT"), Some("0"));
+        assert_eq!(get("VICTORY_GPU_DETILE"), Some("1"));
+        assert_eq!(get("VICTORY_PRELUDE_UPLOADS"), Some("1"));
+        assert_eq!(get("VICTORY_SHOW_AFTER"), Some("1"));
+        assert_eq!(get("VICTORY_FACE_HEADROOM_MB"), Some("384"));
+        // An explicit --set is a deliberate choice and still wins.
+        let mut o = options();
+        o.more = vec!["VICTORY_KEEP_RAM_GB=4".to_owned()];
+        let (s, _) = settings(&o, &menu, None);
+        assert_eq!(s.get("VICTORY_KEEP_RAM_GB").map(String::as_str), Some("4"));
     }
 
     #[test]

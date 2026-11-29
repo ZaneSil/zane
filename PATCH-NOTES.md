@@ -26,8 +26,8 @@ Date: 2026-11-29
   - `VICTORY_GPU_DETILE=1`.
   - `VICTORY_TEXTURE_CATCHUP=1`.
   - `VICTORY_TEXTURE_STAGE_MS=24`.
-  - `VICTORY_KEEP_RAM_GB=10`.
-  - `VICTORY_CARD_ROOM_FOR_TARGETS_MB=768`.
+  - `VICTORY_KEEP_RAM_GB=0` (sem piso de working set; o valor antigo, 10, deixou 16 MB de RAM livre e `0x8007000E` no compilador da NVIDIA).
+  - `VICTORY_COMMIT_FLOOR_MB=1024`, `VICTORY_CARD_BUFFERS_MB=512`, `VICTORY_FACE_HEADROOM_MB=384`; `VICTORY_CARD_ROOM_FOR_TARGETS_MB` removido.
   - `VICTORY_TEXTURE_FIRST_UPLOAD_MB=512`.
   - `VICTORY_TEXTURE_ROOM_PERCENT=94`.
   - `VICTORY_BVH_BUILDER=0` for `medium`/`low`; `1` for `high`/`ultra`.
@@ -84,6 +84,71 @@ DLSS requires NVIDIA Streamline/DLSS files. `VICTORY_STREAMLINE_DIR` can point t
 The in-repo evidence identifies inline compute-pipeline creation as a major stall (`VICTORY_PIPELINE_COMPUTE_WAIT=0` + budgets), physical RAM/paging pressure, `VICTORY_TEXTURE_NO_WAIT=1` partial texture reads, `VICTORY_EXACT_NO_WAIT` semantics, `VICTORY_GPU_DETILE=1`, incomplete uploads/backlog, VRAM pressure, and the `HERO LEAD` aliasing case. `VICTORY_NAN_SCRUB=1`, `VICTORY_EARLY_DEPTH=1`, safe streaming, and complete synchronized uploads are enabled. Ray tracing and frame generation are disabled in `medium` because they are performance/visual-risk options.
 
 No NVIDIA or AMD proprietary binaries, game assets, disassembly, shader dumps, or screenshots are committed to this repository.
+
+## Performance profile — what actually moves the frame rate
+
+The upstream `victory.exe` test at 23:10 was not this profile: its own log records
+`console=series-x`, `VICTORY_MENU_FPS=1000`, `VICTORY_FRAME_INTERVAL_US=1000`,
+`VICTORY_TEXTURE_NO_WAIT=1`, `VICTORY_GPU_DETILE=0`, native `2560x1440`, and an
+18.3 GB working set on the RTX 4060 Laptop. At 23:31 its own frame line was
+`median 100.5 ms, p95 310.8, 5 over 100 ms` in a 8-frame window (about 10 FPS),
+the card meter showed `105.9 ms` in 263 title lists, and memory showed
+`9840 MB in use of a budget of 7157 MB` — the card was over its budget. Our
+controlled 180 s run with this fork's `play` profile was `median 33.3-33.5 ms`,
+`p95 33.7-34.4`, `0 over 50 ms`, budget 7188 MB, own peak 1579 MB. The runner and
+the switches, not the texture fixes, were the difference.
+
+`Run-Zane.ps1` starts this fork with the measured profile:
+
+```powershell
+.\Run-Zane.ps1
+# zane.exe play game_scarlett_master.exe --quality medium --series-s --res 1440 --dlss quality --fg-type dlss --fps 30 --preload
+```
+
+It removes stale `VICTORY_*` switches before the start (only path variables survive),
+sets `VICTORY_HOME`, points `VICTORY_STREAMLINE_DIR` at the signed NVIDIA SDK when
+present, and prints the runner hash and the newest log. `Play-VIctory.cmd` and
+`scripts\play.ps1` now call `play` with the same profile; the old `run` launcher's
+`VICTORY_TEXTURE_NO_WAIT=1` was removed from both.
+
+CPU-side speedups from upstream `.05` are in the binary: `parallel_copy_work` in
+`host/send.rs`, SSE2 small copies in `safecopy.rs` (`VICTORY_SMALL_COPY`, 1024 bytes),
+coalesced descriptor remaps in `descriptor/host.rs`, run-grouped shadow updates in
+`shadow.rs`, `writes_since` in `texture.rs`/`watch.rs`, and the cached kernel refusals
+in `watch.rs`. The fork keeps `scratch_at_landing()` off by default and gates it with
+`scratch_shared()`; `.05` does not change those two lines.
+
+## Merged from Victory `v2026.11.29.05`
+
+Source release `trustno1-coder/VIctory-NVIDIA` tag `v2026.11.29.05`, commit
+`41adb55167fa778fcaa5dc36fa18a1fa8dacd657`. `D:\Games\America\victory.exe` SHA-256
+`80612B22A3CB76503A361CAF241AFD54D110C64FFC2A6E0EFD9B7EDB30415A3F` was verified and
+left untouched. The `v2026.11.29.04..v2026.11.29.05` diff was read in full (12 files,
+982 insertions, 170 deletions). All 11 runtime files were taken from `.05`; the two
+fork-specific lines in `host.rs` were restored. `.github/workflows/game-requests.yml`
+does not exist in this fork and was not added.
+
+Ported, with the safe profile preserved:
+
+- `warm.rs`/`main.rs`: `VICTORY_PRELOAD_USED_MIN` (1000). A short list no longer warms
+  one pipeline out of 60,000 and leaves the rest for gameplay; `--preload` warms all.
+- `native_1440p.rs`: odd monitor shapes (for example 2560x1080 or 1920x1200) clamp to
+  2560x1440; ultrawide 16:9-or-wider shapes at 1440 lines or more keep their size.
+- `copystat.rs`: heap logs print MiB.
+- `descriptor/host.rs`: overlapping/touching remaps coalesce; unpublished suffix is
+  compacted before published history is evicted; cursor advances before an empty-slot
+  rescan.
+- `host.rs`: `self::timing()` in diagnostics blocks.
+- `host/send.rs`: parallel copy work for scattered or large runs.
+- `safecopy.rs`: 4th ABI argument for SSE2 small copies; `VICTORY_SMALL_COPY=0` restores
+  the old `rep movsb` path.
+- `shadow.rs`: run-grouped `part_runs`, `wide_each_scoped`, pending/counter batching.
+- `texture.rs`/`watch.rs`: `writes_since`, single-pass `ask_once`, cached refusals,
+  `wait_open_done` without `Instant` on the hot path.
+
+Nothing in `.05` writes `VICTORY_TEXTURE_NO_WAIT`, `VICTORY_EXACT_NO_WAIT`,
+`VICTORY_GPU_DETILE`, `VICTORY_KEEP_RAM_GB`, `VICTORY_CARD_BUFFERS_MB`,
+`VICTORY_BVH_BUILDER`, `VICTORY_BVH_MISS`, the frame cap, or the F1/F3 bindings.
 
 ## Merged from Victory `v2026.11.29.04`
 
