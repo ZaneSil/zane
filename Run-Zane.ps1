@@ -18,6 +18,7 @@ param(
     [ValidateSet('auto', 'dlss', 'fsr', 'fsr4')][string]$FgType = 'dlss',
     [switch]$NoPreload,
     [switch]$DryRun,
+    [switch]$Detached,
     [string]$HomeDir = '',
     [object[]]$More = @()
 )
@@ -81,7 +82,20 @@ Write-Host "profile $Quality / series-s / $Res / dlss $Dlss / $Fps fps / fg-type
 Write-Host "args    $($argv -join ' ')"
 if ($DryRun) { exit 0 }
 
-Push-Location (Get-Item -LiteralPath $Runner).DirectoryName
+$workdir = (Get-Item -LiteralPath $Runner).DirectoryName
+if ($Detached) {
+    $proc = Start-Process -FilePath $Runner -ArgumentList $argv -WorkingDirectory $workdir -PassThru
+    Write-Host "pid     $($proc.Id)"
+    for ($i = 0; $i -lt 20; $i++) {
+        $new = @(Get-ChildItem -LiteralPath $logs -Filter 'victory-nvidia-play-*.log' -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Name } | Sort-Object LastWriteTimeUtc)
+        if ($new.Count -gt 0) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($new.Count -gt 0) { Write-Host "log     $($new[-1].FullName)" }
+    exit 0
+}
+
+Push-Location $workdir
 try {
     & $Runner @argv
     $code = $LASTEXITCODE
