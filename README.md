@@ -23,6 +23,8 @@ Tudo abaixo já vem ligado por padrão no `zane.exe` — não precisa de flags:
 
 ## Como usar
 
+📖 **Passo a passo completo (com a build já baixada): [GUIA-DE-USO.md](GUIA-DE-USO.md)**
+
 ```
 zane.exe play game_scarlett_master.exe
 ```
