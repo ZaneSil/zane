@@ -1,6 +1,7 @@
 # Patch notes — stable 30 FPS / texture-safe profile
 
 Date: 2026-11-29
+Commit: `6395cafb` — `Port Victory v2026.11.29.05 speedups and add safe performance launcher`.
 
 ## Permanent changes
 
@@ -67,17 +68,17 @@ DLSS requires NVIDIA Streamline/DLSS files. `VICTORY_STREAMLINE_DIR` can point t
 ## Verification
 
 - `cargo test -p victory --locked`: **81 passed, 0 failed** (`78` unit + `1` cache-path + `2` census).
-- `cargo test -p victory-shader --locked`: **462 passed, 0 failed, 9 ignored** (`471` total).
-- `cargo test -p victory-gpu --locked -- --test-threads=1`: **915 passed, 0 failed, 60 ignored**.
-- `cargo test -p victory-hle --locked`: **success** (`423` main-target passed + `5` ignored + `2` no-DLL-planting; subprocess child cases are listed separately by the test harness).
+- `cargo test -p victory-shader --locked`: **462 passed, 0 failed, 9 ignored** after the `.05` port.
+- `cargo test -p victory-gpu --locked -- --test-threads=1`: **922 passed, 0 failed, 60 ignored** (the earlier 914+1 flaky case is green in the full serial run after `.05`).
+- `cargo test -p victory-hle --locked`: **423 passed, 0 failed, 5 ignored** + `2` no-DLL-planting + `1` filtered child case.
 - `cargo build --release --locked -p victory`: **success**.
-- Final `D:\Games\americas\Game\zane.exe`: `15,684,096` bytes, SHA-256 `384F66D0B5477E0FBA32BAF1F667EDD8D98E8266E32F89F7D58B8C7268FF43FB`.
+- Final `D:\Games\americas\Game\zane.exe`: `15,721,984` bytes, SHA-256 `C9D2899E8BBC10087D5A6E96E5CD813B0CF3CA8CB5916F5B98ABC66375209CC2`. The pre-`.05` binary was `15,700,992` bytes, `25492DA5074A8FCE20AED8FA9F606C30FFDEC9E97BC9A09A457AC3131FB36E6D`.
 - Release `victory play --help`: `--quality` accepts `low`, `medium`, `high`, `ultra`; default `medium`; `--fps` default `30`.
 - Final `D:\Games\americas\Game\zane.exe` `upscaler-check --device --validate --output 1920x1080`, `VICTORY_DLSS_MODE=quality`, signed NVIDIA Streamline 2.14.16 + DLSS 310.9.16 on RTX 4060: `Validated SR: mode=quality render=[1280, 720] output=[1920, 1080] iterations=12`, `Readback PASS: 2073600 finite RGB pixels`, `Streamline shut down: ok (0)`. On the final rebuild the synthetic timing was `synchronized_host_ms p50=1.784 p95=2.438 samples=9`. This is a synthetic upscaler test, **not gameplay/FPS proof**.
 - Local final game folder keeps original game assets + `game_scarlett_master.exe` + `zane.exe`; prior tests/launchers/REA outputs removed; one backup is `D:\Games\americas\Game-Backup-Once.zip`. The executable itself is not committed to this text-only Git repository.
 - `cargo test --workspace --locked`: **not fully green**. `victory-formats` has three pre-existing BCPack BC7 parity failures (`oracle_parity_all_bc7_modes_rotations_subsets`, `oracle_parity_all_formats_and_strip_boundaries`, `oracle_parity_errors_and_noise`); this patch does not modify `crates/victory-formats`.
 - `cargo xtask policy` (whole tree): **not green** due pre-existing `crates/victory-loader/src/heap_sites/frame_users.rs` `2022 hex digits in one run` violation; `cargo xtask policy --staged` is used for this patch.
-- No real gameplay/60 FPS/Full HD screenshot validation was performed; 30 FPS stable/no visual artefacts is a target and requires an in-game test on the actual scene and hardware. Existing documented historical results are not proof for this new binary.
+- The controlled 180 s run cited above was with the pre-`.05` binary; the `.05` binary is built and installed but has not had its own gameplay run yet. The `.05` changes are CPU-side and do not write the texture/memory profile, but 30 FPS stable/no artefacts still needs an in-game test on the actual scene.
 
 ## Root causes addressed
 
