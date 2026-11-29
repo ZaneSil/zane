@@ -106,10 +106,10 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_SPANS_QUICK", "1"),
     ("VICTORY_SYNC_FINE", "1"),
     ("VICTORY_HEAP_SYNC_AT_SUBMIT", "1"),
-    // Stable 30 FPS profile for this PC: no inline pipeline stalls.
+    // Stable 30 FPS profile for this PC: no inline compute stalls; never drop draws to hold a frame.
     ("VICTORY_PIPELINE_COMPUTE_WAIT", "0"),
-    ("VICTORY_HELD_FRAME_MS", "33"),
-    ("VICTORY_PIPELINE_WAIT_MS", "8"),
+    ("VICTORY_HELD_FRAME_MS", "0"),
+    ("VICTORY_PIPELINE_WAIT_MS", "500"),
     ("VICTORY_COMPUTE_FIRST", "1"),
     ("VICTORY_COMPUTE_AHEAD", "16"),
     ("VICTORY_PIPELINE_NOW_FIRST", "1"),

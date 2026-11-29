@@ -41,7 +41,7 @@ pub(crate) fn on() -> bool {
     match *MODE.get_or_init(|| match std::env::var("VICTORY_GPU_DETILE").as_deref() {
         Ok("1") => 1,
         Ok("alt") => 2,
-        _ => 1,
+        _ => 0,
     }) {
         0 => false,
         1 => true,

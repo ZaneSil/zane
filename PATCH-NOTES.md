@@ -16,8 +16,8 @@ Date: 2026-11-29
   - `--fps` default `30`.
 - Stable pipeline/texture profile baked in:
   - `VICTORY_PIPELINE_COMPUTE_WAIT=0`.
-  - `VICTORY_HELD_FRAME_MS=33`.
-  - `VICTORY_PIPELINE_WAIT_MS=8`.
+  - `VICTORY_HELD_FRAME_MS=0` (a frame is never held to stop pipeline waits; explicit `--set` still wins).
+  - `VICTORY_PIPELINE_WAIT_MS=500`.
   - `VICTORY_COMPUTE_FIRST=1`.
   - `VICTORY_COMPUTE_AHEAD=16`.
   - `VICTORY_PIPELINE_NOW_FIRST=1`.
@@ -66,10 +66,14 @@ DLSS requires NVIDIA Streamline/DLSS files. `VICTORY_STREAMLINE_DIR` can point t
 
 ## Verification
 
-- `cargo test -p victory --locked`: **81 passed, 0 failed** after adding `--quality`.
+- `cargo test -p victory --locked`: **81 passed, 0 failed** (`78` unit + `1` cache-path + `2` census).
+- `cargo test -p victory-shader --locked`: **462 passed, 0 failed, 9 ignored** (`471` total).
+- `cargo test -p victory-gpu --locked -- --test-threads=1`: **915 passed, 0 failed, 60 ignored**.
+- `cargo test -p victory-hle --locked`: **success** (`423` main-target passed + `5` ignored + `2` no-DLL-planting; subprocess child cases are listed separately by the test harness).
 - `cargo build --release --locked -p victory`: **success**.
+- Final `D:\Games\americas\Game\zane.exe`: `15,684,096` bytes, SHA-256 `384F66D0B5477E0FBA32BAF1F667EDD8D98E8266E32F89F7D58B8C7268FF43FB`.
 - Release `victory play --help`: `--quality` accepts `low`, `medium`, `high`, `ultra`; default `medium`; `--fps` default `30`.
-- Final `D:\Games\americas\Game\zane.exe` `upscaler-check --device --validate --output 1920x1080`, `VICTORY_DLSS_MODE=quality`, signed NVIDIA Streamline 2.14.16 + DLSS 310.9.16 on RTX 4060: `Validated SR: mode=quality render=[1280, 720] output=[1920, 1080] iterations=12`, `Readback PASS: 2073600 finite RGB pixels`, `p50=1.649`, `p95=2.201`, `Streamline shut down: ok (0)`. This is a synthetic upscaler test, **not gameplay/FPS proof**.
+- Final `D:\Games\americas\Game\zane.exe` `upscaler-check --device --validate --output 1920x1080`, `VICTORY_DLSS_MODE=quality`, signed NVIDIA Streamline 2.14.16 + DLSS 310.9.16 on RTX 4060: `Validated SR: mode=quality render=[1280, 720] output=[1920, 1080] iterations=12`, `Readback PASS: 2073600 finite RGB pixels`, `Streamline shut down: ok (0)`. On the final rebuild the synthetic timing was `synchronized_host_ms p50=1.784 p95=2.438 samples=9`. This is a synthetic upscaler test, **not gameplay/FPS proof**.
 - Local final game folder keeps original game assets + `game_scarlett_master.exe` + `zane.exe`; prior tests/launchers/REA outputs removed; one backup is `D:\Games\americas\Game-Backup-Once.zip`. The executable itself is not committed to this text-only Git repository.
 - `cargo test --workspace --locked`: **not fully green**. `victory-formats` has three pre-existing BCPack BC7 parity failures (`oracle_parity_all_bc7_modes_rotations_subsets`, `oracle_parity_all_formats_and_strip_boundaries`, `oracle_parity_errors_and_noise`); this patch does not modify `crates/victory-formats`.
 - `cargo xtask policy` (whole tree): **not green** due pre-existing `crates/victory-loader/src/heap_sites/frame_users.rs` `2022 hex digits in one run` violation; `cargo xtask policy --staged` is used for this patch.
@@ -80,3 +84,22 @@ DLSS requires NVIDIA Streamline/DLSS files. `VICTORY_STREAMLINE_DIR` can point t
 The in-repo evidence identifies inline compute-pipeline creation as a major stall (`VICTORY_PIPELINE_COMPUTE_WAIT=0` + budgets), physical RAM/paging pressure, `VICTORY_TEXTURE_NO_WAIT=1` partial texture reads, `VICTORY_EXACT_NO_WAIT` semantics, `VICTORY_GPU_DETILE=1`, incomplete uploads/backlog, VRAM pressure, and the `HERO LEAD` aliasing case. `VICTORY_NAN_SCRUB=1`, `VICTORY_EARLY_DEPTH=1`, safe streaming, and complete synchronized uploads are enabled. Ray tracing and frame generation are disabled in `medium` because they are performance/visual-risk options.
 
 No NVIDIA or AMD proprietary binaries, game assets, disassembly, shader dumps, or screenshots are committed to this repository.
+
+## Merged from Victory `v2026.11.29.04`
+
+Source release `trustno1-coder/VIctory-NVIDIA` tag `v2026.11.29.04`, commit `f72cec7714aa6d6e274b761fb6fa40bfcf44243b`, was inspected separately. The upstream `victory.exe` SHA-256 is `853765913a8a6c1ca32c00f6c35a56742f657be4ae5f620dc41b594d92cb9721`. REA/Ghidra was used; a complete `rea decompile-all` attempt on that binary did **not** complete (Ghidra `Java heap space` / startup deadline), so no complete upstream function-by-function decompilation is claimed. We merged only source-verified changes that do not weaken this fork's safe `medium` defaults:
+
+- `XMemVirtualAlloc`: reserve 8 GiB of the title's address-space window first, release it on refusal, retry, and log `largest_free_mb`, `free_runs`, and `spare_given_back`; `VICTORY_TITLE_SPARE_MB`, default 8192, `0` disables.
+- Series-X UI pool sizing no longer depends on output size.
+- Descriptor dynamic-slot handling: larger portable default (`393,216`) and plain scan by default; `VICTORY_SLOTS_BITMAP=1` opts into the two-level bitmap.
+- Transient RT aliasing off by default; `VICTORY_ALIAS_TARGETS=1` opts in.
+- `VICTORY_LAZY_TWINS=1` opts into lazy depth-colour twins; default creates/synchronizes twins to avoid stale blocks.
+- `VICTORY_GPU_DETILE=0`/unset correctly disables GPU detiling; `medium` explicitly sets `VICTORY_GPU_DETILE=1`. No change to `VICTORY_TEXTURE_NO_WAIT=0`, `VICTORY_EXACT_NO_WAIT=0`, RT-off, or frame-generation-off requirements.
+- Foliage/visual-shader fallback: `VICTORY_WAVE_FOLDED` no longer forces folding by default; last-resort folding still translates otherwise unsupported programs. `VICTORY_SCALAR_SPLITS` was not added to cache keys because this tree's translator does not read that switch.
+- Memory reclaim: `VICTORY_IDLE_RECLAIM` (default on), pressure-only idle-list trim, scratch reclaim, fetch-buffer shrink; `VICTORY_SCRATCH_AT_LANDING=1` opts into releasing scratch at submission landing in this tree.
+- Pipeline stability: `VICTORY_HELD_FRAME_MS=0`, `VICTORY_PIPELINE_WAIT_MS=500`, while keeping explicit `VICTORY_PIPELINE_COMPUTE_WAIT=0`, `VICTORY_COMPUTE_FIRST=1`, `VICTORY_COMPUTE_AHEAD=16`, and `VICTORY_PIPELINE_NOW_FIRST=1`. We did not adopt upstream's unsafe `VICTORY_TEXTURE_NO_WAIT=1`, `--fps 1000`, Series-X default, 1440p default, or its removal of this fork's safe `medium` profile.
+- We did not merge upstream input recording/replay, F1 reordering/additions, `VICTORY_LAZY_TWINS` defaults, `VICTORY_ALIAS_TARGETS=1`, `VICTORY_GPU_DETILE=0`, `VICTORY_TEXTURE_FIRST_UPLOAD_MB=128`, `VICTORY_TEXTURE_ROOM_PERCENT=90`, or `VICTORY_KEEP_RAM_GB` changes; those conflict with this fork's tested texture-safe/memory profile or are unrelated.
+
+## Microsoft GDK / Xbox PC conversion
+
+The user requested `https://github.com/microsoft/GDK` and an Xbox development kit. `https://github.com/microsoft/GDK` was cloned to a temporary directory; it documents installation and PC Game Pass/Win32 tooling but contains no title source or Scarlett-to-PC recompilation path. The original `MicrosoftGame.Config` still names `TargetDeviceFamily="Scarlett"`; it was not modified. `winget install Microsoft.Gaming.GDK --accept-package-agreements --accept-source-agreements` found `Microsoft.Gaming.GDK` `2610.0.9661`, but installation failed with exit `2010` requiring administrator; an elevated retry did not complete. No GDK installation or GDKX was verified. No physical Xbox development kit was available. Public GDK does not replace source-level title conversion or a licensed GDKX + Xbox devkit path; this fork's native `zane.exe` HLE/PC loader remains the working conversion path. Original `game_scarlett_master.exe` and all game assets remain unchanged.
