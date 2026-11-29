@@ -85,7 +85,7 @@ const SETTINGS: &[(&str, &str)] = &[
     // Textures
     ("VICTORY_TEXTURE_POOL", "1"),
     ("VICTORY_RIPE_BLOCKS", "0"),
-    ("VICTORY_TEXTURE_NO_WAIT", "1"),
+    ("VICTORY_TEXTURE_NO_WAIT", "0"),
     ("VICTORY_TEXTURE_CATCHUP", "1"),
     ("VICTORY_TEXTURE_STAGE_MS", "24"),
     // Off again (2026-11-28) while foliage flickers in play: was "auto".
