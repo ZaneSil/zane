@@ -566,6 +566,10 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     // Quality profile applied after the built-in safe profile; explicit --set still wins.
     match o.quality {
         Quality::Medium => {
+            if o.framegen.is_none() && !o.framegen_ready {
+                s.remove("VICTORY_FRAMEGEN");
+                s.remove("VICTORY_FSR_FRAMEGEN");
+            }
             s.insert("VICTORY_BVH_BUILDER".to_owned(), "0".to_owned());
             s.insert("VICTORY_BVH_MISS".to_owned(), "1".to_owned());
             s.insert("VICTORY_AMBIENT".to_owned(), "0.8".to_owned());
