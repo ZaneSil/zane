@@ -106,9 +106,32 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_SPANS_QUICK", "1"),
     ("VICTORY_SYNC_FINE", "1"),
     ("VICTORY_HEAP_SYNC_AT_SUBMIT", "1"),
-    // Light without the title's ray tracing
+    // Stable 30 FPS profile for this PC: no inline pipeline stalls.
+    ("VICTORY_PIPELINE_COMPUTE_WAIT", "0"),
+    ("VICTORY_HELD_FRAME_MS", "33"),
+    ("VICTORY_PIPELINE_WAIT_MS", "8"),
+    ("VICTORY_COMPUTE_FIRST", "1"),
+    ("VICTORY_COMPUTE_AHEAD", "16"),
+    ("VICTORY_PIPELINE_NOW_FIRST", "1"),
+    // Texture correctness first: do not publish partial/unsynchronised reads.
+    ("VICTORY_TEXTURE_NO_WAIT", "0"),
+    ("VICTORY_EXACT_NO_WAIT", "0"),
+    ("VICTORY_GPU_DETILE", "1"),
+    ("VICTORY_TEXTURE_CATCHUP", "1"),
+    ("VICTORY_TEXTURE_STAGE_MS", "24"),
+    ("VICTORY_KEEP_RAM_GB", "10"),
+    ("VICTORY_CARD_ROOM_FOR_TARGETS_MB", "768"),
+    ("VICTORY_TEXTURE_FIRST_UPLOAD_MB", "512"),
+    ("VICTORY_TEXTURE_ROOM_PERCENT", "94"),
+    // Light without the title's ray tracing; no frame-generation artefacts.
+    ("VICTORY_BVH_BUILDER", "0"),
     ("VICTORY_AMBIENT", "0.8"),
     ("VICTORY_AMBIENT_AIR", "1"),
+    ("VICTORY_AMBIENT_SPECULAR", "0"),
+    ("VICTORY_MFG_UNLOCKER", "0"),
+    ("VICTORY_FORCE_MFG_RTX40", "0"),
+    ("VICTORY_DLSS_PRESET", "default"),
+    ("VICTORY_FULLSCREEN", "1"),
     // (VICTORY_AMBIENT_SPECULAR off: its stand-in reflections took garbage colours, whole
     // vehicles green or purple, 2026-11-28; F1 REFLECTION ESTIMATE turns it on)
     // Rays miss every node while the structure builder is off (no garbage
@@ -189,6 +212,37 @@ const DLSS_MODES: [&str; 6] = ["off", "dlaa", "quality", "balanced", "performanc
 /// `--dlss dlaa`, a 1080 saved before) is 720's quality.
 const S_SIZES: [(&str, &str); 4] = [("720", "quality"), ("626", "balanced"), ("540", "performance"), ("360", "ultraperformance")];
 
+#[derive(clap::ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Quality {
+    /// Lower resolution scene + performance DLSS; safest for a slow PC.
+    Low,
+    /// Stable 30 FPS profile: Series S 720p + DLSS Quality → 1080p, no RT/framegen.
+    #[default]
+    Medium,
+    /// Full detail + ray tracing; not guaranteed 30 FPS on an 8 GB GPU.
+    High,
+    /// Highest available image quality; not guaranteed 30 FPS on an 8 GB GPU.
+    Ultra,
+}
+
+impl Quality {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Ultra => "ultra",
+        }
+    }
+
+    fn dlss(self) -> &'static str {
+        match self {
+            Self::Low => "performance",
+            Self::Medium | Self::High | Self::Ultra => "quality",
+        }
+    }
+}
+
 #[derive(clap::Args, Clone, Debug)]
 pub(crate) struct Play {
     /// The title's executable. Without it: `game_scarlett_master.exe` beside
@@ -197,13 +251,16 @@ pub(crate) struct Play {
     /// The Series S profile (1280x720 inside: faster, softer).
     #[arg(long, default_value_t = true)]
     series_s: bool,
+    /// Graphics quality profile: medium is stable 30 FPS + texture safe + no RT/framegen.
+    #[arg(long, default_value = "medium", value_parser = clap::value_parser!(Quality))]
+    quality: Quality,
     /// 1440: output and scene 2560x1440; 1080to1440: scene 1920x1080
     /// upscaled by the title; 4k: the stock 3840x2160 output.
     #[arg(long, default_value = "1440", value_parser = RESOLUTIONS)]
     res: String,
     /// DLSS in place of the title's upscaling (needs NVIDIA's files); dlaa is
     /// quality on Series S, whose game stops at DLAA's scene size.
-    #[arg(long, default_value = "ultraperformance", value_parser = DLSS_MODES)]
+    #[arg(long, default_value = "quality", value_parser = DLSS_MODES)]
     dlss: String,
     /// DLSS frame generation on from the start: frames shown for each one
     /// rendered, 2 to 6. Without it, it is off (see `--framegen-ready`).
@@ -225,8 +282,8 @@ pub(crate) struct Play {
     /// `fidelityfx` folder beside this program) and DLSS on, on either console.
     #[arg(long, default_value = "auto", value_parser = FG_TYPES)]
     fg_type: String,
-    /// Frames a second at most (30: the title's own rate; 1000: no cap).
-    #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    /// Frames a second at most (30: stable real-time target; 1000: no cap).
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u32).range(1..=1000))]
     fps: u32,
     /// Add or override a switch, as often as needed: `--set VICTORY_X=1`.
     #[arg(long = "set", value_name = "NAME=VALUE")]
@@ -414,6 +471,10 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     let res = saved("VICTORY_MENU_RES").filter(|r| RESOLUTIONS.contains(r)).unwrap_or(&o.res);
     let saved_dlss = saved("VICTORY_MENU_DLSS").filter(|d| DLSS_MODES.contains(d));
     let mut dlss = saved_dlss.unwrap_or(&o.dlss);
+    // An explicit non-default --dlss wins; --quality otherwise selects its DLSS mode.
+    if dlss == "quality" {
+        dlss = o.quality.dlss();
+    }
     // Series S picture: the scene's size, which with DLSS on is its mode (the menu keeps the
     // two matched); not saved yet, it is the DLSS mode's. DLAA has none (`S_SIZES`): 720.
     let s_res = saved("VICTORY_MENU_S_RES")
@@ -501,6 +562,77 @@ fn settings(o: &Play, menu: &[(String, String)], streamline: Option<&Path>) -> (
     }
     let mut set = |k: &str, v: &str| drop(s.insert(k.to_owned(), v.to_owned()));
     set("VICTORY_FRAME_INTERVAL_US", &(1_000_000.0 / f64::from(fps)).round().to_string());
+
+    // Quality profile applied after the built-in safe profile; explicit --set still wins.
+    match o.quality {
+        Quality::Medium => {
+            s.insert("VICTORY_BVH_BUILDER".to_owned(), "0".to_owned());
+            s.insert("VICTORY_BVH_MISS".to_owned(), "1".to_owned());
+            s.insert("VICTORY_AMBIENT".to_owned(), "0.8".to_owned());
+            s.insert("VICTORY_AMBIENT_SPECULAR".to_owned(), "0".to_owned());
+            s.insert("VICTORY_WATER_LIGHT".to_owned(), "1".to_owned());
+            s.insert("VICTORY_DLSS_PRESET".to_owned(), "default".to_owned());
+            s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
+            s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "512".to_owned());
+        }
+        Quality::Low => {
+            s.insert("VICTORY_BVH_BUILDER".to_owned(), "0".to_owned());
+            s.insert("VICTORY_BVH_MISS".to_owned(), "1".to_owned());
+            s.insert("VICTORY_AMBIENT".to_owned(), "0.5".to_owned());
+            s.insert("VICTORY_AMBIENT_SPECULAR".to_owned(), "0".to_owned());
+            s.insert("VICTORY_WATER_LIGHT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_DLSS_PRESET".to_owned(), "default".to_owned());
+            s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
+            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "10".to_owned());
+            s.insert("VICTORY_CARD_ROOM_FOR_TARGETS_MB".to_owned(), "768".to_owned());
+            s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "256".to_owned());
+            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), "90".to_owned());
+            s.insert("VICTORY_POOL_SMALL".to_owned(), "0".to_owned());
+            s.insert("VICTORY_SAMPLED_EVICT".to_owned(), "0".to_owned());
+        }
+        Quality::High => {
+            s.insert("VICTORY_BVH_BUILDER".to_owned(), "1".to_owned());
+            s.insert("VICTORY_BVH_MISS".to_owned(), "0".to_owned());
+            s.insert("VICTORY_AMBIENT".to_owned(), "1".to_owned());
+            s.insert("VICTORY_AMBIENT_SPECULAR".to_owned(), "1".to_owned());
+            s.insert("VICTORY_WATER_LIGHT".to_owned(), "1".to_owned());
+            s.insert("VICTORY_DLSS_PRESET".to_owned(), "auto".to_owned());
+            s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
+            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "10".to_owned());
+            s.insert("VICTORY_CARD_ROOM_FOR_TARGETS_MB".to_owned(), "768".to_owned());
+            s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "512".to_owned());
+            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), "97".to_owned());
+            s.insert("VICTORY_POOL_SMALL".to_owned(), "0".to_owned());
+            s.insert("VICTORY_SAMPLED_EVICT".to_owned(), "0".to_owned());
+            s.remove("VICTORY_LEAVE_OUT");
+        }
+        Quality::Ultra => {
+            s.insert("VICTORY_BVH_BUILDER".to_owned(), "1".to_owned());
+            s.insert("VICTORY_BVH_MISS".to_owned(), "0".to_owned());
+            s.insert("VICTORY_AMBIENT".to_owned(), "1".to_owned());
+            s.insert("VICTORY_AMBIENT_SPECULAR".to_owned(), "1".to_owned());
+            s.insert("VICTORY_WATER_LIGHT".to_owned(), "1".to_owned());
+            s.insert("VICTORY_DLSS_PRESET".to_owned(), "auto".to_owned());
+            s.insert("VICTORY_TEXTURE_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_EXACT_NO_WAIT".to_owned(), "0".to_owned());
+            s.insert("VICTORY_GPU_DETILE".to_owned(), "1".to_owned());
+            s.insert("VICTORY_KEEP_RAM_GB".to_owned(), "10".to_owned());
+            s.insert("VICTORY_CARD_ROOM_FOR_TARGETS_MB".to_owned(), "768".to_owned());
+            s.insert("VICTORY_TEXTURE_FIRST_UPLOAD_MB".to_owned(), "512".to_owned());
+            s.insert("VICTORY_TEXTURE_ROOM_PERCENT".to_owned(), "97".to_owned());
+            s.insert("VICTORY_POOL_SMALL".to_owned(), "0".to_owned());
+            s.insert("VICTORY_SAMPLED_EVICT".to_owned(), "0".to_owned());
+            s.remove("VICTORY_LEAVE_OUT");
+            s.remove("VICTORY_AMBIENT_AIR");
+        }
+    }
+
     for (k, v) in menu.iter().filter(|(k, _)| !k.starts_with("VICTORY_MENU_")) {
         if k == "VICTORY_TEXTURE_ROOM_PERCENT" {
             s.remove("VICTORY_FRAMEGEN_ROOM_RESERVE");
@@ -1379,6 +1511,7 @@ fn restart_args(o: &Play) -> String {
     if o.series_s {
         args.push("--series-s".to_owned());
     }
+    args.extend(["--quality".to_owned(), o.quality.name().to_owned()]);
     args.extend(["--res".to_owned(), quoted(&o.res), "--dlss".to_owned(), quoted(&o.dlss)]);
     if let Some(x) = o.framegen {
         args.extend(["--framegen".to_owned(), x.to_string()]);
@@ -1437,6 +1570,7 @@ mod tests {
         Play {
             exe: None,
             series_s: false,
+            quality: Quality::Medium,
             res: "1440".to_owned(),
             dlss: "quality".to_owned(),
             framegen: None,
@@ -1512,7 +1646,7 @@ mod tests {
         let args = restart_args(&o);
         assert_eq!(
             args,
-            r"play $env:VICTORY_MENU_EXE --series-s --res '1440' --dlss 'performance' --framegen 2 --fg-type 'dlss' --fps 1000 --set 'VICTORY_MFG_UNLOCKER=1' --set 'VICTORY_X=a b''s'"
+            r"play $env:VICTORY_MENU_EXE --series-s --quality medium --res '1440' --dlss 'performance' --framegen 2 --fg-type 'dlss' --fps 30 --set 'VICTORY_MFG_UNLOCKER=1' --set 'VICTORY_X=a b''s'"
         );
         // Read back as PowerShell reads it: the same options again, and no preload.
         let mut words: Vec<String> = Vec::new();
@@ -1536,7 +1670,7 @@ mod tests {
         let plain = Line::try_parse_from(["x"]).unwrap().play;
         assert_eq!(
             restart_args(&plain),
-            r"play $env:VICTORY_MENU_EXE --res '1440' --dlss 'quality' --fg-type 'auto' --fps 1000"
+            r"play $env:VICTORY_MENU_EXE --series-s --quality medium --res '1440' --dlss 'quality' --fg-type 'auto' --fps 30"
         );
     }
 
@@ -1581,7 +1715,8 @@ mod tests {
         assert_eq!(get("VICTORY_STREAMLINE_DIR"), Some(r"C:\nvidia"));
         // frame generation off and not made ready: no swap chain of Streamline's, no memory held back
         assert!(!s.contains_key("VICTORY_FRAMEGEN") && !s.contains_key("VICTORY_FRAMEGEN_X"));
-        assert!(!s.contains_key("VICTORY_FSR_FRAMEGEN") && !s.contains_key("VICTORY_TEXTURE_ROOM_PERCENT"));
+        assert!(!s.contains_key("VICTORY_FSR_FRAMEGEN"));
+        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("94"));
         // ready, off, with a little memory held back for it, when asked
         let mut o = options();
         o.framegen_ready = true;
@@ -1603,7 +1738,7 @@ mod tests {
         assert_eq!(get("VICTORY_MENU_DLSS"), Some("off"));
         // nor FSR 3 frame generation, off and not made ready
         assert!(!s.contains_key("VICTORY_FSR_FRAMEGEN") && !s.contains_key("VICTORY_FRAMEGEN_X"));
-        assert!(!s.contains_key("VICTORY_TEXTURE_ROOM_PERCENT"));
+        assert_eq!(get("VICTORY_TEXTURE_ROOM_PERCENT"), Some("94"));
         assert_eq!(get("VICTORY_MENU_FG_TYPE"), Some("auto"));
         // nor when asked: made ready without DLSS, the title's own FidelityFX check stopped the
         // game (#331, #459)
