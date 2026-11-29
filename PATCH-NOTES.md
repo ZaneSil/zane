@@ -1,7 +1,7 @@
 # Patch notes — stable 30 FPS / texture-safe profile
 
 Date: 2026-11-29
-Commit: `6395cafb` — `Port Victory v2026.11.29.05 speedups and add safe performance launcher`.
+Commit: `de285a01` — source/test notes for `v2026.11.29.05`; `Run-Zane.ps1` uses `Get-Item ... .DirectoryName` instead of the invalid PowerShell 5.1 `Split-Path -LiteralPath ... -Parent` combination.
 
 ## Permanent changes
 

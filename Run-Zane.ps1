@@ -81,7 +81,7 @@ Write-Host "profile $Quality / series-s / $Res / dlss $Dlss / $Fps fps / fg-type
 Write-Host "args    $($argv -join ' ')"
 if ($DryRun) { exit 0 }
 
-Push-Location (Split-Path -LiteralPath $Runner -Parent)
+Push-Location (Get-Item -LiteralPath $Runner).DirectoryName
 try {
     & $Runner @argv
     $code = $LASTEXITCODE
