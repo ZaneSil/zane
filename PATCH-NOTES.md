@@ -1,7 +1,7 @@
 # Patch notes — stable 30 FPS / texture-safe profile
 
 Date: 2026-11-30
-Commit: `de285a01` — source/test notes for `v2026.11.29.05`; `Run-Zane.ps1` uses `Get-Item ... .DirectoryName` instead of the invalid PowerShell 5.1 `Split-Path -LiteralPath ... -Parent` combination.
+Commit: `9504fa22` — warms `-mask` pixel shaders and pipelines before gameplay; the previous `de285a01` held the `v2026.11.29.05` source/test notes and the `Run-Zane.ps1` PowerShell 5.1 path fix.
 
 ## Sample-mask pipeline warm-up (performance)
 
