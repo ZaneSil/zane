@@ -56,6 +56,12 @@ const SETTINGS: &[(&str, &str)] = &[
     // Submission and copy machinery
     ("VICTORY_THIN", "1"),
     ("VICTORY_JOIN_PARTS", "8"),
+    // Stage 3 lets each present run as its own flight. In the 2026-11-30 run
+    // that left 19 submissions and 38 lists in the air, grew descriptor work
+    // to 267k slots a frame and drove the world from 30 fps to 9-12 fps after
+    // five minutes. Stage 2 keeps the relay and exact title/shader writes;
+    // only the present waits for its card work before the next frame is sent.
+    ("VICTORY_LATE_WAIT", "2"),
     ("VICTORY_RELAY", "2"),
     ("VICTORY_RELAY_COPY", "1"),
     ("VICTORY_WIDE_BACK", "1"),
@@ -213,8 +219,10 @@ fn stale_switch(name: &str) -> bool {
 
 /// Saved F1 values must not bring back the settings that made the frame black
 /// (a 10 GiB working-set floor, a 4 GiB commit floor, partial texture reads,
-/// or a flat render-target reserve). An explicit `--set` still wins below.
+/// or a flat render-target reserve), nor the unbounded flight stage that
+/// collapsed the frame rate. An explicit `--set` still wins below.
 const MENU_LOCKED: &[&str] = &[
+    "VICTORY_LATE_WAIT",
     "VICTORY_KEEP_RAM_GB",
     "VICTORY_COMMIT_FLOOR_MB",
     "VICTORY_CARD_BUFFERS_MB",
@@ -2039,6 +2047,17 @@ VICTORY_MENU_S_RES=360
         o.more = vec!["VICTORY_KEEP_RAM_GB=4".to_owned()];
         let (s, _) = settings(&o, &menu, None);
         assert_eq!(s.get("VICTORY_KEEP_RAM_GB").map(String::as_str), Some("4"));
+    }
+
+    #[test]
+    fn saved_menu_cannot_restore_unbounded_flights() {
+        let menu = parse_menu("VICTORY_LATE_WAIT=3\r\n");
+        let (s, _) = settings(&options(), &menu, None);
+        assert_eq!(s.get("VICTORY_LATE_WAIT").map(String::as_str), Some("2"));
+        let mut o = options();
+        o.more = vec!["VICTORY_LATE_WAIT=3".to_owned()];
+        let (s, _) = settings(&o, &menu, None);
+        assert_eq!(s.get("VICTORY_LATE_WAIT").map(String::as_str), Some("3"));
     }
 
     #[test]

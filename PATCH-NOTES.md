@@ -1,7 +1,74 @@
 # Patch notes — stable 30 FPS / texture-safe profile
 
 Date: 2026-11-30
-Commit: `9504fa22` — warms `-mask` pixel shaders and pipelines before gameplay; the previous `de285a01` held the `v2026.11.29.05` source/test notes and the `Run-Zane.ps1` PowerShell 5.1 path fix.
+This change locks `VICTORY_LATE_WAIT=2` into `play`; the previous `9504fa22` warmed `-mask` pixel shaders and pipelines before gameplay.
+
+## Bounded flights (`VICTORY_LATE_WAIT=2`)
+
+The 2026-11-30 01:36 gameplay run with the `-mask` warm build
+(`victory-nvidia-play-20261130-013632-15808.log`) held 30 FPS at the start,
+then regressed to 9-12 FPS after the world opened. The card was not out of
+memory: `1441-2486 MB` of its own `7188 MB` budget at the collapse. The
+regression was CPU/driver work per present. At `01:45:28` the log held
+`12029` raw twins of buffer views, `267477` descriptor slots looked at,
+`7437.9` new mirrored slots, `9141.2` new draw-table slots, `19.3`
+submissions/frame, `36.9 ms` waiting for the card in submits, `79.9 ms` in
+`229` lists, `304370` changed runs, and `2235.5` card steps in `2` threads.
+
+The default without `VICTORY_LATE_WAIT` is stage 3 when `VICTORY_RELAY=2`
+(`crates/victory-gpu/src/host.rs::late_stage`): every present becomes its own
+flight. The number of lists and descriptor snapshots in the air grows until
+the submitting thread, the relay thread and the card are all behind a rising
+backlog. The masked-shader fix from `9504fa22` is still present and working
+(`79` pixel `-mask` translations in the 01:36 run) but cannot hold this.
+
+Fixed in `apps/victory/src/play.rs`:
+
+- `SETTINGS` now sets `VICTORY_LATE_WAIT=2`. This keeps the relay and exact
+  title/shader writes; only the present waits for its own card work before
+  the next frame is sent.
+- `MENU_LOCKED` includes `VICTORY_LATE_WAIT`, so an F1 saved value cannot
+  restore stage 3. An explicit `--set VICTORY_LATE_WAIT=<n>` still wins.
+
+Controlled validation with the installed `-mask` binary and
+`--set VICTORY_LATE_WAIT=2`
+(`victory-nvidia-play-20261130-015224-15920.log`): 45 frame windows,
+`max 40.3 ms`, `min 30.4 ms`, `mean 33.2 ms`, `0` over 50 ms, `0` over 100 ms,
+last 12 windows all `30.4-33.3 ms`. Card memory at the end was `1441 MB` of
+`7188 MB`; descriptor work was `4.1` changed heap pages and `3482` slots
+looked at per frame, with `0.0` new mirrored slots and `0.0` new draw-table
+slots. The relay landed `3.0` flights/frame with `0.6 ms` card wait. The
+run closed on `WM_CLOSE`, not a crash, with `0` pipeline failures.
+
+Canonical validation with no extra `--set` was run twice.
+
+`victory-nvidia-play-20261130-015929-16548.log`: 51 frame windows,
+`max 51.2 ms`, `min 31.3 ms`, `mean 33.3 ms`, `1` over 50 ms, `0` over 100 ms,
+last 15 windows all `32.3-33.3 ms`. Card memory at the end was `1457 MB` of
+`7188 MB`; descriptor work was `4.9` changed heap pages and `4301` slots
+looked at per frame, with `0.0` new mirrored slots and `0.0` new draw-table
+slots; texture refresh was `2.3 ms/frame`. The relay landed `3.0`
+flights/frame with `0.5 ms` card wait.
+
+`victory-nvidia-play-20261130-020513-17412.log`, final installed binary: 51
+frame windows, `max 111.9 ms`, `min 31.3 ms`, `mean 34.4 ms`, `1` over 50 ms,
+`1` over 100 ms, last 15 windows all `31.3-33.3 ms`. The single long window
+was at `02:05:31`, 18 seconds after launch, with `1 draw/frame` — a boot/menu
+transition, not the world regression. Card memory at the end was `1440 MB` of
+`7188 MB`; descriptor work was `5.1` changed heap pages and `5021` slots
+looked at per frame, with `0.0` new mirrored slots and `0.0` new draw-table
+slots. The relay landed `3.0` flights/frame with `0.6 ms` card wait. The run
+closed on `WM_CLOSE` with `0` pipeline failures.
+
+Checks: `cargo test -p victory --locked` **83 passed, 0 failed** plus `1` and
+`2` in the other two harnesses; `cargo build --release --bin victory --locked`
+finished. The single warning is the pre-existing unused `AtomicBool` import
+in `crates/victory-gpu/src/shader_cache.rs::14`. Final installed `zane.exe`
+SHA-256: `7086DF60A7A2549D90C6D86C682CA5E3E1FE906BCD304337F7D3B75D9103AAF3`
+(the earlier `815B7168...` binary differed only in debug info after a test was
+added to `play.rs`). The canonical launch path has no extra `--set`; the
+profile carries the switch itself. No screenshot-by-screenshot visual review
+was performed; the texture-safe switches are unchanged.
 
 ## Sample-mask pipeline warm-up (performance)
 
