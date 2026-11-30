@@ -1,7 +1,7 @@
-# Patch notes — stable 30 FPS / texture-safe profile
+# Patch notes - texture-safe profile and the late-FPS investigation
 
 Date: 2026-11-30
-This change locks `VICTORY_LATE_WAIT=2` into `play`; the previous `9504fa22` warmed `-mask` pixel shaders and pipelines before gameplay.
+This change locks `VICTORY_LATE_WAIT=2` into `play`; the previous `9504fa22` warmed `-mask` pixel shaders and pipelines before gameplay. A later long-world bench showed the bound flights fix short runs but does **not** hold 30 FPS in the open world. No stable-30 claim is made for gameplay.
 
 ## Bounded flights (`VICTORY_LATE_WAIT=2`)
 
@@ -60,15 +60,61 @@ looked at per frame, with `0.0` new mirrored slots and `0.0` new draw-table
 slots. The relay landed `3.0` flights/frame with `0.6 ms` card wait. The run
 closed on `WM_CLOSE` with `0` pipeline failures.
 
+The bound did not survive a long world session. The 2026-11-30 08:01 soak
+(`victory-nvidia-play-20261130-080155-7912.log`) ran for 71 frame windows and
+held `30-34 ms` for several minutes, then ended in `192.2 ms`, `217.5 ms` and
+`208.5 ms` windows. At the collapse the card held `6366 MB` of `7103 MB`,
+committed memory was `21550 MB`, descriptors reached `764723` slots per frame,
+texture refresh took `21.7 ms/frame` with `9.7 ms` waiting on remap, and the
+relay held `37.0` flights with `136.1 ms` of wait. Eviction found only `6`
+textures to release because `21831` idle-looking textures were pinned by
+`a slot shaders pick by index shows them`. The run closed with `WM_CLOSE` and
+`0 pipeline failures`.
+
+The `VICTORY_TEXTURE_ROOM_PERCENT=88` variant
+(`victory-nvidia-play-20261130-080946-19220.log`) is rejected: 73 windows,
+`max 352.9 ms`, `mean 111.8 ms`, `65` windows over `50 ms`, `32` over `100 ms`,
+and a tail around `89-93 ms`. It caused `368` texture searches per release at
+`15.70 ms` each with `6561 MB` of `7169 MB` in use. The safe switches stay as
+they are (`VICTORY_TEXTURE_ROOM_PERCENT=94`).
+
 Checks: `cargo test -p victory --locked` **83 passed, 0 failed** plus `1` and
 `2` in the other two harnesses; `cargo build --release --bin victory --locked`
-finished. The single warning is the pre-existing unused `AtomicBool` import
-in `crates/victory-gpu/src/shader_cache.rs::14`. Final installed `zane.exe`
+finished. The build is clean of errors; warnings noted in this build are
+pre-existing unused imports/variables/dead code in `victory-shader`,
+`victory-loader`, `victory-gpu` and `victory`. Final installed `zane.exe`
 SHA-256: `7086DF60A7A2549D90C6D86C682CA5E3E1FE906BCD304337F7D3B75D9103AAF3`
 (the earlier `815B7168...` binary differed only in debug info after a test was
 added to `play.rs`). The canonical launch path has no extra `--set`; the
 profile carries the switch itself. No screenshot-by-screenshot visual review
 was performed; the texture-safe switches are unchanged.
+
+## Long-world diagnosis (2026-11-30 08:20-09:36 UTC)
+
+The short canonical runs were menu/transition runs, not world runs. A bench
+script was changed to choose the world's draw threshold and to drive the menus
+into the boat scene (commit `92c002a0`, “Let bench choose the world's draw
+threshold”). The world begins around `3480-4261` draws/frame and runs at
+`9-12 FPS` in every switch variant tried. Raw log comparison used only lines
+with `>=500` draws/frame.
+
+| run | world windows | median ms | last 8 windows (ms) | result |
+|---|---:|---:|---|---|
+| `20261130-083142-late2-world2` (baseline) | 162 | 94.2 | `91.7,92.7,89.9,91.1,94.9,137.4,108.3,118.7` | late regression reproduced |
+| `20261130-084829-noraw` (`VICTORY_RAW_VIEWS=0`) | 70 | 126.8 | `95.6,94.4,91.5,95.8,93.8` | worse; rejected |
+| `20261130-085638-room92` (`VICTORY_TEXTURE_ROOM_PERCENT=92`) | 69 | 127.6 | `93.4,100.1,95.3,98.7,94.4,94.6,98.9,96.4` | worse; rejected |
+| `20261130-090452-noheapsync` (`VICTORY_HEAP_SYNC=0`) | 69 | 122.6 | `93.1,93.1,89.1,93.2,89.6,92.4,95.0,90.3` | no gain; rejected |
+| `20261130-091311-perf540` (DLSS Performance) | 71 | 116.5 | `85.5,82.3,83.5,84.7,82.7,86.6,82.6,83.7` | ~8 ms better only; bottleneck is CPU/landing |
+| `20261130-092122-nocsteps` (`VICTORY_CARD_STEPS=0`) | 70 | 143.9 | `109.1,111.8,106.3,106.9,103.0,107.6,105.3,108.0` | worse; rejected |
+| `20261130-092944-frontsift` (`VICTORY_FRONT_SIFT=1`) | 69 | 118.3 | `95.3,96.5,98.0,97.4,97.2,92.3,92.6,97.5` | no gain; rejected |
+
+`VICTORY_LIGHT_REFRESH` is on. A representative submission at `08:46:40` shows
+`24.5 ms` in list steps (`15.4 ms` in `57` flushes of `8866` spans, `7889` of
+them known to copy nothing), `12.3 ms` in snapshots, `23.0 ms` in card-memory
+copies, and `37.3` relay flights/frame. Lowering DLSS scene scale does not
+move the frame rate with the described magnitude, so the remaining work is in
+the layer's submit/landing path, not the GPU. No switch from this table was
+added to the profile.
 
 ## Sample-mask pipeline warm-up (performance)
 
@@ -107,7 +153,7 @@ unrelated files. No stable-FPS claim is made until a new gameplay run lands.
 
 - Added a literal `--quality <low|medium|high|ultra>` key to `victory play`.
   - `low`: 960x540 Series S scene + DLSS Performance, RT off, no frame generation, extra performance margin.
-  - `medium` (**default**): stable 30 FPS target, Series S 1280x720 scene + DLSS Quality → 1920x1080 Full HD output, RT off, no frame generation, synchronized textures, GPU detiling, shader preload, strengthened VRAM/RAM/streaming defaults.
+  - `medium` (**default**): 30 FPS cap target, Series S 1280x720 scene + DLSS Quality → 1920x1080 Full HD output, RT off, no frame generation, synchronized textures, GPU detiling, shader preload, strengthened VRAM/RAM/streaming defaults. Long-world stability is not proven.
   - `high`: full-detail rendering + title ray tracing, no 30 FPS guarantee on an 8 GB GPU.
   - `ultra`: highest available image-quality profile + title ray tracing, no 30 FPS guarantee on an 8 GB GPU.
   - Explicit `--set KEY=VALUE` still wins over profile defaults; a non-default explicit `--dlss` still wins over `--quality` DLSS selection.
@@ -178,7 +224,7 @@ DLSS requires NVIDIA Streamline/DLSS files. `VICTORY_STREAMLINE_DIR` can point t
 - Local final game folder keeps original game assets + `game_scarlett_master.exe` + `zane.exe`; prior tests/launchers/REA outputs removed; one backup is `D:\Games\americas\Game-Backup-Once.zip`. The executable itself is not committed to this text-only Git repository.
 - `cargo test --workspace --locked`: **not fully green**. `victory-formats` has three pre-existing BCPack BC7 parity failures (`oracle_parity_all_bc7_modes_rotations_subsets`, `oracle_parity_all_formats_and_strip_boundaries`, `oracle_parity_errors_and_noise`); this patch does not modify `crates/victory-formats`.
 - `cargo xtask policy` (whole tree): **not green** due pre-existing `crates/victory-loader/src/heap_sites/frame_users.rs` `2022 hex digits in one run` violation; `cargo xtask policy --staged` is used for this patch.
-- The controlled 180 s run cited above was with the pre-`.05` binary; the `.05` binary is built and installed but has not had its own gameplay run yet. The `.05` changes are CPU-side and do not write the texture/memory profile, but 30 FPS stable/no artefacts still needs an in-game test on the actual scene.
+- The controlled 180 s run cited above was with the pre-`.05` binary. The `.05` binary, and then the `VICTORY_LATE_WAIT=2` binary, were installed after it. Short canonical runs on the final binary held `31.3-33.3 ms`, but the long-world bench above did not: it sat around `90-130 ms` in the boat scene. The `.05` changes are CPU-side and do not write the texture/memory profile. 30 FPS stable and no visual artefacts still need a validated long gameplay session.
 
 ## Root causes addressed
 
