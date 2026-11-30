@@ -201,7 +201,13 @@ pub(crate) fn translation() -> [u8; 32] {
 pub fn precompile(container: &[u8]) -> Result<bool, String> {
     let _ = crate::host::host();
     let misses = MISSES.load(Ordering::Relaxed);
-    host_shader(container)?;
+    let plain = host_shader(container)?;
+    // The title draws under a console sample mask that leaves pixels out.
+    // Those draws ask for a separate "-mask" pixel shader the first time;
+    // warming it here keeps that compile out of gameplay (frame 2049 here).
+    if plain.stage == HwStage::Ps {
+        host_shader_masked(container)?;
+    }
     // (Counts other threads' misses too: the caller only adds them up.)
     Ok(MISSES.load(Ordering::Relaxed) == misses)
 }

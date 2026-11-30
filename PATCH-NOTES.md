@@ -1,7 +1,40 @@
 # Patch notes — stable 30 FPS / texture-safe profile
 
-Date: 2026-11-29
+Date: 2026-11-30
 Commit: `de285a01` — source/test notes for `v2026.11.29.05`; `Run-Zane.ps1` uses `Get-Item ... .DirectoryName` instead of the invalid PowerShell 5.1 `Split-Path -LiteralPath ... -Parent` combination.
+
+## Sample-mask pipeline warm-up (performance)
+
+The 2026-11-29 23:57 gameplay run (`victory-nvidia-play-20261129-235736-9916.log`)
+had 305 frame-time windows: 86 at `<=35 ms`, 126 at `50-100 ms`, 93 above
+`100 ms`. The slowdown is not the texture path: at 00:04:05 the card reported
+`2724 MB` of its own memory in use against a `7188 MB` budget, with
+`median 33.4 ms`. The sustained regression starts when the world opens. The
+binding event is the host pipeline variant whose pixel shader hash ends in
+`-mask`: the first masked draws at `frame=2049` made 199 lists over 27.274
+calls per list and spent about `842 ms` compiling thin variants in gameplay.
+The plain pipeline was warmed; the `-mask` twin was not.
+
+Fixed in two places, without touching the texture-safe switches:
+
+- `crates/victory-gpu/src/shader_cache.rs`: `precompile` now translates the
+  `HwStage::Ps` shader's `-mask` twin as well. Compute and other stages are
+  left alone.
+- `crates/victory-gpu/src/pipeline/known.rs`: `known::make` now also builds the
+  `-mask` host pipeline for every known pipeline with a pixel shader. The
+  `victory preload` pass that fills the host pipeline library therefore stores
+  the twin before the title reaches the world.
+
+Installed `zane.exe` SHA-256:
+`94A41765AE382BCE4025ADAA1A93899DD8BEF0662A10AE4D583C2B54BDEB1F68`.
+
+Checks: `cargo test -p victory-gpu pipeline::known` 5/5,
+`cargo build --release --bin victory` finished. The full `victory-gpu` suite
+was 921 passed, 60 ignored, 1 failed in the existing hardware-timing case
+`host::card_steps::tests::shared_scratch_eliminates_flight_settle_end_to_end`
+(`refused=7`, expected `8`); it does not exercise shaders or pipelines.
+`cargo fmt --all -- --check` still reports pre-existing formatting drift in
+unrelated files. No stable-FPS claim is made until a new gameplay run lands.
 
 ## Permanent changes
 

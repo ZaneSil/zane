@@ -338,7 +338,22 @@ pub fn make(dir: &Path, which: &[usize], mut each: impl FnMut(usize, Option<(f64
         each(*n, None);
         let began = std::time::Instant::now();
         let made = parse(entry, &mut read)
-            .and_then(|(shaders, g)| HostPipeline::new(&shaders, g.as_deref()))
+            .and_then(|(shaders, g)| {
+                let made = HostPipeline::new(&shaders, g.as_deref()).is_some();
+                #[cfg(windows)]
+                if made
+                    && let Some(pixel) = shaders.iter().position(|s| s.stage == "pixel")
+                {
+                    // Draws under the console's sample mask take a second host
+                    // pipeline with a "-mask" pixel shader. It is made here
+                    // from the early list so the first masked draw in the
+                    // world does not compile in gameplay (frame 2049 here).
+                    let mut masked = shaders.clone();
+                    masked[pixel] = masked[pixel].masked();
+                    let _ = HostPipeline::new(&masked, g.as_deref());
+                }
+                made.then_some(())
+            })
             .is_some();
         each(*n, Some((began.elapsed().as_secs_f64() * 1e3, made)));
     }
