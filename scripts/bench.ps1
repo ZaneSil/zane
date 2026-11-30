@@ -176,7 +176,9 @@ $fields = 'fps', 'ms', 'prep', 'copyms', 'texms', 'gpu', 'back', 'draws', 'dropp
 $lineRe = [regex]('^(?<ts>\S+Z)\s+INFO victory_gpu::host: (?<fps>[\d.]+) fps, (?<ms>[\d.]+) ms/frame ' +
     '\((?<prep>[\d.]+) preparing: copies (?<copyms>[\d.]+) ms [\d.]+ MB, textures (?<texms>[\d.]+) ms [\d.]+ MB; ' +
     '(?<gpu>[\d.]+) on the GPU; (?<back>[\d.]+) copying back [\d.]+ MB\), (?<draws>\d+) draws/frame, ' +
-    'dropped (?<dropped>\d+) without a host pipeline \((?<making>\d+) being made\)')
+    # The dropped clause was "without a host pipeline" in older builds and
+    # "draws or dispatches" now; both carry the "being made" count.
+    'dropped (?<dropped>\d+) (?:without a host pipeline|draws or dispatches) \((?<making>\d+) being made\)')
 $worldDraws = $WorldDraws
 # The frame log's line of every frame's length (diagnostics builds).
 # (host.rs `FrameTimes::line`: every 5 s, lengths in tenths of a millisecond.)
@@ -272,7 +274,21 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     $dlssLines = New-Object System.Collections.Generic.List[object]
     $fgLines = New-Object System.Collections.Generic.List[object]
     $first = $null
-    foreach ($raw in [System.IO.File]::ReadLines($log)) {
+    # The title may still be flushing its log when the run ends (a crash leaves
+    # its handler holding the file): read it with shared access, retrying a
+    # moment, instead of taking an exclusive reader that fails on the lock.
+    $lines = $null
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            $stream = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+            try { $lines = (New-Object System.IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
+            break
+        } catch [System.IO.IOException] {
+            if ($attempt -ge 40) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    foreach ($raw in ($lines -split "`r?`n")) {
         # A log written with colours (no NO_COLOR) reads the same.
         $line = $raw -replace "$([char]27)\[[0-9;]*m", ''
         if (-not $first -and $line -match '^(\S+Z)\s') { $first = [datetime]::Parse($Matches[1], $invariant).ToUniversalTime() }
@@ -797,7 +813,13 @@ $pending = ''
 $worldAt = $null
 function Watch-Log {
     if ($script:worldAt -or -not (Test-Path -LiteralPath $log)) { return }
-    $stream = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    # The title can hold the log briefly while it flushes; skip this tick and
+    # read it on the next one rather than failing the whole run.
+    try {
+        $stream = [System.IO.File]::Open($log, 'Open', 'Read', 'ReadWrite')
+    } catch [System.IO.IOException] {
+        return
+    }
     try {
         if ($stream.Length -le $script:offset) { return }
         [void]$stream.Seek($script:offset, 'Begin')
