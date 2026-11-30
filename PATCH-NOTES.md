@@ -3,6 +3,40 @@
 Date: 2026-11-30
 This change locks `VICTORY_LATE_WAIT=2` into `play`; the previous `9504fa22` warmed `-mask` pixel shaders and pipelines before gameplay. A later long-world bench showed the bound flights fix short runs but does **not** hold 30 FPS in the open world. No stable-30 claim is made for gameplay.
 
+## Bench reads the world again, and a clean `VICTORY_FLUSH_SIFT` A/B
+
+Three defects in `scripts\bench.ps1` were hiding the world and killing runs
+(commit `f0f47d61`):
+
+- The frame-line regex still expected `dropped N without a host pipeline`;
+  the runner now writes `dropped N draws or dispatches (...)`. No line
+  matched, so every run reported "the world never started" even when it did.
+  The regex now accepts both wordings.
+- The summary read `victory.log` with `[System.IO.File]::ReadLines`, an
+  exclusive reader, and threw "file in use by another process" when the
+  title still held the log at the end (a crash leaves its handler holding
+  it). It now opens with `FileShare.ReadWrite` and retries up to 40 × 250 ms.
+- `Watch-Log` opened the log with `Open/Read/ReadWrite` and failed the whole
+  run when the title held it between flushes; a locked read now skips a tick.
+
+With the regex fixed the earlier `warm3` log (same diag build) showed the
+world plainly: median `196.9 ms` / `5.1 fps`, `73` frame lines, GPU
+`101.5 ms`, copying back `38.9 ms`, preparing `73.6 ms`, `7560` draws.
+
+A clean A/B with one fixed route (`0-40:W`), same seed and diag build, both
+entering the `2000-3000` draws band:
+
+| run | median ms | fps | preparing | GPU | copying back | draws |
+|---|---:|---:|---:|---:|---:|---:|
+| `route-ctl` (none) | 143.5 | 7.0 | 58.2 | 70.5 | 27.9 | 2513 |
+| `route-sift` (`VICTORY_FLUSH_SIFT=1`) | 140.7 | 7.1 | 53.2 | 74.6 | 27.0 | 2175 |
+
+The medians differ by `2.8 ms` inside overlapping IQRs (`141.6-144.6` vs
+`139.1-145.8`): `VICTORY_FLUSH_SIFT` is **rejected**, no real gain. The
+per-frame layer cost is flat across scenes (GPU `~70 ms`, copying back
+`~28 ms`, preparing `~55 ms` at only `~2500` draws), so the surviving target
+is that fixed submit/replay overhead, not `FLUSH_SIFT` and not the draws.
+
 ## Launcher window (Foxhound's shape, `apps/victory/src/launcher.rs`)
 
 A double click on `zane.exe` now opens a settings window in the shape of
