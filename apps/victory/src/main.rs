@@ -6,6 +6,8 @@
 mod census;
 mod inspect;
 #[cfg(windows)]
+mod launcher;
+#[cfg(windows)]
 mod play;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
@@ -469,10 +471,11 @@ enum Command {
     /// shaders are made again as the game goes, or with `preload`.
     #[cfg(windows)]
     ClearShaders,
-    /// Play: the title with this fork's settings, as a start with no
-    /// command at all does (a double click on the program beside the
-    /// title's `game_scarlett_master.exe`). F1 in the game is the settings
-    /// menu, F3 the stats panel.
+    /// Play: the title with this fork's settings. A double click on the
+    /// program opens the launcher window (`launcher.rs`), whose Play starts
+    /// this command; `VICTORY_NO_LAUNCHER=1` makes a bare start run it
+    /// directly, as before. F1 in the game is the settings menu, F3 the
+    /// stats panel.
     #[cfg(windows)]
     Play(play::Play),
     /// Fetch NVIDIA's DLSS and frame generation files from NVIDIA's GitHub
@@ -592,6 +595,20 @@ enum Console {
 }
 
 fn main() -> Result<()> {
+    // Started with nothing after its name (a double click): the launcher
+    // window, if it can open; `VICTORY_NO_LAUNCHER=1` skips it for `play`.
+    // The launcher starts this program again with `play` and the choices it
+    // holds, then closes, so nothing below runs in the window's process.
+    if std::env::args_os().len() == 1
+        && cfg!(windows)
+        && std::env::var_os("VICTORY_NO_LAUNCHER").is_none()
+    {
+        #[cfg(windows)]
+        match launcher::run() {
+            Ok(_) => return Ok(()),
+            Err(e) => eprintln!("The launcher did not open ({e:#}); starting the game directly."),
+        }
+    }
     #[cfg(windows)]
     match_d3d12_core();
     #[cfg(windows)]

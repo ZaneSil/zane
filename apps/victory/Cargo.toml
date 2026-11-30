@@ -25,8 +25,19 @@ walkdir.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# The main monitor's size, for the output size's default (`native_1440p::size`).
-windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
+# The main monitor's size, for the output size's default (`native_1440p::size`);
+# the launcher window (`launcher.rs`) and the process priority it sets.
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [features]
 # Debug-level logs and the debugging switches (frame capture, stack dumps,

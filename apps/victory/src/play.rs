@@ -1,7 +1,8 @@
-//! `victory play`, and `victory` started with no command at all (a double
-//! click): the title with the settings this fork plays with, so that the
-//! program alone, put beside the title's `game_scarlett_master.exe`, is all
-//! there is to start. What `scripts\play-foxhound.ps1` does, built in.
+//! `victory play`: the title with the settings this fork plays with. A double
+//! click on the program opens the launcher window (`launcher.rs`, in the shape
+//! of Foxhound's), whose Play starts this command with the choices the window
+//! holds; `VICTORY_NO_LAUNCHER=1` makes a bare start run it directly. What
+//! `scripts\play-foxhound.ps1` does, built in.
 //!
 //! Nothing is written beside the program or into the title's folder: the
 //! settings the F1 menu saves (`victory-settings.txt`), the logs and NVIDIA's

@@ -3,6 +3,41 @@
 Date: 2026-11-30
 This change locks `VICTORY_LATE_WAIT=2` into `play`; the previous `9504fa22` warmed `-mask` pixel shaders and pipelines before gameplay. A later long-world bench showed the bound flights fix short runs but does **not** hold 30 FPS in the open world. No stable-30 claim is made for gameplay.
 
+## Launcher window (Foxhound's shape, `apps/victory/src/launcher.rs`)
+
+A double click on `zane.exe` now opens a settings window in the shape of
+Foxhound's launcher: game folder (with a folder chooser), Profile,
+Resolution, DLSS, Frame Generation, Frame rate, Display, Texture loading,
+VRAM limit, Process priority, Preload shaders, and a "Further switches"
+box (`NAME=value` per line, `VICTORY_` added when missing). Recommended
+settings resets to the tested profile: medium / 1440 / DLSS Quality / 30 FPS
+/ textures Auto / VRAM Auto / Display default / Frame Generation off /
+preload on.
+
+Play does no work of its own: it saves the choices to
+`%LOCALAPPDATA%\victory\launcher.ini`, starts this same program with
+`play <exe> --quality ... --res ... --dlss ... --fg-type dlss --fps ...
+[--framegen N] [--preload] [--set ...]`, applies the chosen priority to the
+child, and closes. The window's choices are the only overrides; the
+`medium` profile in `play.rs` stays the base and its texture-safe switches
+(`VICTORY_TEXTURE_NO_WAIT=0`, `VICTORY_EXACT_NO_WAIT=0`,
+`VICTORY_GPU_DETILE=1`, `VICTORY_PRELUDE_UPLOADS=1`, `VICTORY_SHOW_AFTER=1`,
+`VICTORY_LATE_WAIT=2`, `VICTORY_BVH_BUILDER=0`, `VICTORY_BVH_MISS=1`,
+`VICTORY_KEEP_RAM_GB=0`, `VICTORY_LEVELS_ON_DEMAND=0`) are untouched unless
+a choice on the window asks for one. Unit tests assert that the default
+choices name none of them.
+
+`play`, every other subcommand, `Run-Zane.ps1` and `scripts\play-foxhound.ps1`
+are unchanged: they pass `play` explicitly, so no launcher appears.
+`VICTORY_NO_LAUNCHER=1` makes a bare start run `play` directly, as before.
+Verified on the installed `D:\Games\americas\Game\zane.exe` (15,799,296
+bytes, SHA-256 `80CEC9A2038E5D1D51868FEBB26534F4BC9ED7D0059BC5002BF76FA3CD324CF1`):
+Play spawned
+`zane.exe play D:\Games\americas\Game\game_scarlett_master.exe --quality
+medium --res 1440 --dlss quality --fg-type dlss --fps 30`, and the run's log
+held the texture-safe profile above. `cargo test -p victory --locked`: 88
+passed.
+
 ## Bounded flights (`VICTORY_LATE_WAIT=2`)
 
 The 2026-11-30 01:36 gameplay run with the `-mask` warm build
