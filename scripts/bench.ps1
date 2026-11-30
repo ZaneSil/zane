@@ -105,6 +105,9 @@ param(
     [int]$Warmup = 30,
     # Give up if the world has not started after this many seconds.
     [int]$BootTimeout = 900,
+    # Draws per frame that mark the world's first frame (500 by default; lower
+    # for a scene whose first frames are a cutscene with fewer draws).
+    [int]$WorldDraws = 500,
     # Keep pressing A in the world (skips cutscenes; runs then differ more).
     [switch]$SkipCutscenes,
     # A route walked in the world: a file of lines `<seconds>:<key>` or
@@ -174,7 +177,7 @@ $lineRe = [regex]('^(?<ts>\S+Z)\s+INFO victory_gpu::host: (?<fps>[\d.]+) fps, (?
     '\((?<prep>[\d.]+) preparing: copies (?<copyms>[\d.]+) ms [\d.]+ MB, textures (?<texms>[\d.]+) ms [\d.]+ MB; ' +
     '(?<gpu>[\d.]+) on the GPU; (?<back>[\d.]+) copying back [\d.]+ MB\), (?<draws>\d+) draws/frame, ' +
     'dropped (?<dropped>\d+) without a host pipeline \((?<making>\d+) being made\)')
-$worldDraws = 500
+$worldDraws = $WorldDraws
 # The frame log's line of every frame's length (diagnostics builds).
 # (host.rs `FrameTimes::line`: every 5 s, lengths in tenths of a millisecond.)
 $timesRe = [regex]'^(?<ts>\S+Z)\s+INFO victory_gpu::framelog: frame times: .*?; each \(0\.1 ms\): (?<each>[\d ]+)'
